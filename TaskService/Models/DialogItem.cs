@@ -1,6 +1,6 @@
-namespace TaskService;
+namespace TaskService.Models;
 
-public class DialogItem
+public sealed class DialogItem
 {
     public int Id { get; set; }
     public string TaskTitle { get; set; } = "";

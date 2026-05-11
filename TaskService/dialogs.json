@@ -1,0 +1,23 @@
+[
+  {
+    "Id": 1,
+    "TaskTitle": "йцу",
+    "Role": "user",
+    "Message": "sdj",
+    "SentDate": "2026-04-25"
+  },
+  {
+    "Id": 2,
+    "TaskTitle": "фы",
+    "Role": "user",
+    "Message": "как дела?",
+    "SentDate": "2026-05-11"
+  },
+  {
+    "Id": 3,
+    "TaskTitle": "фы",
+    "Role": "assistant",
+    "Message": "Хорошо, благодарю! К чему вопросы?",
+    "SentDate": "2026-05-11"
+  }
+]

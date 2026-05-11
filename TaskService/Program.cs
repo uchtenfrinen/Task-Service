@@ -1,14 +1,21 @@
-﻿namespace TaskService;
+﻿using System.Globalization;
+using TaskService.Ai;
+using TaskService.Models;
+using TaskService.Services;
+using TaskService.Storage;
+
+namespace TaskService;
 
 internal static class Program
 {
     private static readonly HttpClient Http = new();
+    private static bool ReadLastInputWasDash { get; set; }
 
     private static async Task Main(string[] args)
     {
         Console.OutputEncoding = System.Text.Encoding.UTF8;
 
-        var storage = new AppStorage(AppContext.BaseDirectory);
+        var storage = new AppStorage();
         var app = new TaskAppService(storage);
         var ai = new AiChatClient(Http);
 
@@ -18,7 +25,7 @@ internal static class Program
             Console.WriteLine("### Task Service ###\n");
             Console.WriteLine("1. Задачи");
             Console.WriteLine("2. Диалоги (просмотр всех)");
-            Console.WriteLine("3. Результаты (просмотр всех)");
+            Console.WriteLine("3. Результаты");
             Console.WriteLine("4. Выход");
             Console.Write("\nВыберите действие: ");
 
@@ -35,8 +42,7 @@ internal static class Program
                         Pause();
                         break;
                     case "3":
-                        ShowResults(app.GetResults());
-                        Pause();
+                        ResultsMenu(app);
                         break;
                     case "4":
                         return;
@@ -61,7 +67,7 @@ internal static class Program
             SafeClear();
             Console.WriteLine("### Задачи ###\n");
             Console.WriteLine("1. Показать все (с сортировкой)");
-            Console.WriteLine("2. Поиск/фильтрация");
+            Console.WriteLine("2. Поиск");
             Console.WriteLine("3. Добавить задачу");
             Console.WriteLine("4. Выбрать задачу по ID");
             Console.WriteLine("5. Назад");
@@ -102,7 +108,7 @@ internal static class Program
     private static void AddTaskInteractive(TaskAppService app)
     {
         SafeClear();
-        Console.WriteLine("### Добавление задачи ###\n");
+        Console.WriteLine("|--- Добавление задачи ---|\n");
 
         var title = ReadRequired("Название: ");
         var category = ReadRequired("Категория: ");
@@ -121,32 +127,16 @@ internal static class Program
         while (true)
         {
             SafeClear();
-            Console.WriteLine("### Поиск/фильтрация задач ###\n");
-            Console.WriteLine("1. По названию");
-            Console.WriteLine("2. По категории");
-            Console.WriteLine("3. По важности");
-            Console.WriteLine("4. По статусу");
-            Console.WriteLine("5. По дате (добавления/дедлайн)");
-            Console.WriteLine("6. Назад");
-            Console.Write("\nВыберите действие: ");
-
-            var choice = Console.ReadLine()?.Trim();
+            Console.WriteLine("|--- Поиск задач ---|\n");
+            Console.WriteLine("Введите текст для поиска по всем полям (Enter = назад).");
+            Console.Write("\nПоиск: ");
+            var query = Console.ReadLine();
             try
             {
-                IEnumerable<TaskItem> res = choice switch
-                {
-                    "1" => app.SearchTasksByTitle(ReadRequired("Введите часть названия: ")),
-                    "2" => SearchByCategory(app),
-                    "3" => app.SearchTasksByImportance(ReadImportance()),
-                    "4" => app.SearchTasksByStatus(ReadYesNo("Показать выполненные? (y/n): ")),
-                    "5" => SearchByDate(app),
-                    "6" => null!,
-                    _ => throw new ArgumentException("Неверный выбор")
-                };
+                if (string.IsNullOrWhiteSpace(query))
+                    return null;
 
-                if (choice == "6") return null;
-
-                var list = res.ToList();
+                var list = app.SearchTasks(query).ToList();
                 if (list.Count == 0)
                     throw new InvalidOperationException("Ничего не найдено");
 
@@ -158,33 +148,6 @@ internal static class Program
                 Pause();
             }
         }
-    }
-
-    private static IEnumerable<TaskItem> SearchByCategory(TaskAppService app)
-    {
-        var categories = app.GetAllCategories();
-        if (categories.Count == 0)
-            throw new InvalidOperationException("Категории отсутствуют");
-
-        Console.WriteLine("\nКатегории:");
-        for (var i = 0; i < categories.Count; i++)
-            Console.WriteLine($"{i + 1}. {categories[i]}");
-
-        var idx = ReadInt("Выберите номер категории: ");
-        if (idx < 1 || idx > categories.Count)
-            throw new ArgumentException("Неверный номер");
-
-        return app.SearchTasksByCategory(categories[idx - 1]);
-    }
-
-    private static IEnumerable<TaskItem> SearchByDate(TaskAppService app)
-    {
-        Console.WriteLine("\n1. Дата добавления");
-        Console.WriteLine("2. Дедлайн");
-        var which = ReadInt("Выберите поле даты: ");
-        var field = which == 2 ? TaskDateField.Deadline : TaskDateField.AddedDate;
-        var date = ReadDate("Введите дату (dd.MM.yyyy): ");
-        return app.SearchTasksByDate(field, date);
     }
 
     private static async Task TaskActionsMenu(TaskAppService app, AiChatClient ai, int taskId)
@@ -209,9 +172,7 @@ internal static class Program
                 switch (choice)
                 {
                     case "1":
-                        app.SetTaskCompleted(taskId, true);
-                        Console.WriteLine("\nГотово");
-                        Pause();
+                        CompleteTaskInteractive(app, task);
                         break;
                     case "2":
                         app.SetTaskCompleted(taskId, false);
@@ -249,10 +210,52 @@ internal static class Program
         }
     }
 
+    private static void CompleteTaskInteractive(TaskAppService app, TaskItem task)
+    {
+        SafeClear();
+        Console.WriteLine("|--- Завершение задачи ---|\n");
+        ShowTask(task);
+        Console.WriteLine();
+
+        if (task.IsCompleted)
+        {
+            Console.WriteLine("Задача уже отмечена как выполненная.");
+            Pause();
+            return;
+        }
+
+        var actualDescription = ReadRequired("Фактически выполненное (описание): ");
+        var completedAt = ReadCompletionDate(
+            "Дата завершения (dd.MM.yyyy, Enter — сегодня): ");
+
+        app.AddResult(task.Id, task.Title, actualDescription, completedAt);
+        app.SetTaskCompleted(task.Id, true);
+        Console.WriteLine("\nРезультат сохранён, задача отмечена как выполненная.");
+        Pause();
+    }
+
+    /// <summary>Возвращает дату в 00:00:00 локального времени; пустой ввод — сегодня.</summary>
+    private static DateTime ReadCompletionDate(string prompt)
+    {
+        while (true)
+        {
+            Console.Write(prompt);
+            var raw = Console.ReadLine()?.Trim() ?? "";
+            if (raw.Length == 0)
+                return DateTime.Today;
+
+            if (DateOnly.TryParseExact(raw, "dd.MM.yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None,
+                    out var dateOnly))
+                return dateOnly.ToDateTime(TimeOnly.MinValue);
+
+            WriteError("Неверный формат. Пример: 10.05.2026");
+        }
+    }
+
     private static void EditTaskInteractive(TaskAppService app, TaskItem task)
     {
         SafeClear();
-        Console.WriteLine("### Редактирование задачи ###\n");
+        Console.WriteLine("|--- Редактирование задачи ---|\n");
         ShowTask(task);
 
         Console.WriteLine("\nВведите новые значения (Enter = оставить как есть).");
@@ -275,7 +278,6 @@ internal static class Program
         Pause();
     }
 
-    // ---- LIST/SHOW ----
     private static void ListAndSelect(TaskAppService app, List<TaskItem> tasks, bool allowSelect, out TaskItem? selected)
     {
         selected = null;
@@ -289,7 +291,7 @@ internal static class Program
         var sorted = SortTasksInteractive(app, tasks).ToList();
 
         SafeClear();
-        Console.WriteLine("### Список задач ###\n");
+        Console.WriteLine("|--- Список задач ---|\n");
         foreach (var t in sorted)
         {
             var status = t.IsCompleted ? "выполнено" : "не выполнено";
@@ -325,7 +327,7 @@ internal static class Program
     private static IEnumerable<TaskItem> SortTasksInteractive(TaskAppService app, IEnumerable<TaskItem> tasks)
     {
         SafeClear();
-        Console.WriteLine("### Сортировка ###\n");
+        Console.WriteLine("|--- Сортировка ---|\n");
         Console.WriteLine("1. По названию");
         Console.WriteLine("2. По категории");
         Console.WriteLine("3. По важности");
@@ -343,7 +345,7 @@ internal static class Program
 
         var ascending = ReadYesNo("По возрастанию? (y/n): ");
         var field = (TaskSortField)f;
-        return app.SortTasks(tasks, field, ascending);
+        return app.SortTasks(tasks.ToList(), field, ascending);
     }
 
     private static void ShowTask(TaskItem t)
@@ -371,25 +373,91 @@ internal static class Program
             Console.WriteLine($"[{d.Id}] {d.TaskTitle} | {d.Role} | {d.SentDate:dd.MM.yyyy}\n{d.Message}\n");
     }
 
-    private static void ShowResults(IReadOnlyList<ResultItem> results)
+    private static void ResultsMenu(TaskAppService app)
+    {
+        while (true)
+        {
+            var results = app.GetResults();
+            SafeClear();
+            Console.WriteLine("|--- Результаты ---|\n");
+            if (results.Count == 0)
+            {
+                Console.WriteLine("Нет результатов");
+                Pause();
+                return;
+            }
+
+            foreach (var r in results.OrderBy(r => r.Id))
+                Console.WriteLine($"[{r.Id}] {r.TaskTitle} | {r.CompletedAt:dd.MM.yyyy}\n{r.Description}\n");
+
+            Console.Write("\nВведите ID результата для подробностей или Enter — назад: ");
+            var raw = Console.ReadLine();
+            if (string.IsNullOrWhiteSpace(raw))
+                return;
+
+            if (!int.TryParse(raw.Trim(), out var id))
+            {
+                WriteError("Неверный ID");
+                Pause();
+                continue;
+            }
+
+            var result = app.GetResultById(id);
+            if (result is null)
+            {
+                WriteError("Результат не найден");
+                Pause();
+                continue;
+            }
+
+            ShowResultDetails(app, result);
+            Pause();
+        }
+    }
+
+    private static void ShowResultDetails(TaskAppService app, ResultItem r)
     {
         SafeClear();
-        Console.WriteLine("### Результаты ###\n");
-        if (results.Count == 0)
-        {
-            Console.WriteLine("Нет результатов");
-            return;
-        }
+        Console.WriteLine("|--- Карточка результата ---|\n");
 
-        foreach (var r in results.OrderBy(r => r.Id))
-            Console.WriteLine($"[{r.Id}] {r.TaskTitle} | {r.CompletedDate:dd.MM.yyyy}\n{r.Description}\n");
+        var task = app.FindTaskForResult(r);
+
+        var title = task?.Title ?? r.TaskTitle;
+        var category = task?.Category ?? "— (задача не найдена)";
+        var importance = task is not null ? ToImportanceLabel(task.Importance) : "— (задача не найдена)";
+        var plannedDescription = task is not null
+            ? (string.IsNullOrWhiteSpace(task.Description) ? "—" : task.Description)
+            : "— (задача не найдена)";
+        var startDate = task is not null ? task.AddedDate.ToString("dd.MM.yyyy") : "— (задача не найдена)";
+
+        Console.WriteLine($"Название: {title}");
+        Console.WriteLine($"Категория: {category}");
+        Console.WriteLine($"Важность: {importance}");
+        Console.WriteLine($"Описание планируемое: {plannedDescription}");
+        Console.WriteLine($"Описание фактически выполненного: {r.Description}");
+        Console.WriteLine($"Дата старта: {startDate}");
+        Console.WriteLine($"Дата завершения: {r.CompletedAt:dd.MM.yyyy}");
+        Console.WriteLine($"Выполнена ли в срок дедлайна: {FormatDeadlineCompliance(task, r.CompletedAt)}");
+    }
+
+    /// <summary>Сравнивает дату завершения с дедлайном по календарным дням.</summary>
+    private static string FormatDeadlineCompliance(TaskItem? task, DateTime completedAt)
+    {
+        if (task is null)
+            return "не удалось определить (задача не найдена)";
+
+        if (!task.Deadline.HasValue)
+            return "не был установлен дедлайн";
+
+        var completedDay = DateOnly.FromDateTime(completedAt);
+        return completedDay <= task.Deadline.Value ? "да" : "нет";
     }
 
     // ---- CHAT ----
     private static async Task ChatMenu(TaskAppService app, AiChatClient ai, TaskItem task)
     {
         SafeClear();
-        Console.WriteLine($"### Чат с ИИ по задаче: {task.Title} ###\n");
+        Console.WriteLine($"|--- Чат с ИИ по задаче: {task.Title} ---|\n");
 
         if (!ai.IsConfigured)
         {
@@ -415,12 +483,10 @@ internal static class Program
                 Console.WriteLine($"{who}:\n{h.Message}\n");
             }
         }
-
-        Console.WriteLine("Введите сообщение (Esc = выход, Enter = отправить).");
-
+        Console.WriteLine("|----------------------------------------------------------------------------------|");
         while (true)
         {
-            Console.Write("\nСообщение: ");
+            Console.Write("\nВы: ");
             var (text, cancelled) = ReadLineOrEsc();
             if (cancelled)
                 return;
@@ -429,13 +495,14 @@ internal static class Program
 
             var userText = text.Trim();
             app.AddDialogMessage(task.Title, "user", userText, DateOnly.FromDateTime(DateTime.Now));
-            Console.WriteLine($"\nВы:\n{userText}\n");
 
             history = app.GetDialogsForTaskTitle(task.Title).ToList();
             try
             {
                 var answer = await ai.SendAsync(task.Title, history, userText, CancellationToken.None);
+                Console.ForegroundColor = ConsoleColor.Green;
                 Console.WriteLine($"ИИ:\n{answer}\n");
+                Console.ForegroundColor = ConsoleColor.White;
                 app.AddDialogMessage(task.Title, "assistant", answer, DateOnly.FromDateTime(DateTime.Now));
             }
             catch (Exception ex)
@@ -444,9 +511,6 @@ internal static class Program
             }
         }
     }
-
-    // ---- INPUT HELPERS ----
-    private static bool ReadLastInputWasDash { get; set; }
 
     private static (string text, bool cancelled) ReadLineOrEsc()
     {
@@ -615,13 +679,6 @@ internal static class Program
 
     private static void SafeClear()
     {
-        try
-        {
-            Console.Clear();
-        }
-        catch (IOException)
-        {
-            // Например, при запуске без реальной консоли (CI/IDE runner).
-        }
+        Console.Clear();
     }
 }

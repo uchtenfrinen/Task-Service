@@ -1,8 +1,9 @@
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using TaskService.Models;
 
-namespace TaskService;
+namespace TaskService.Ai;
 
 public sealed class AiChatClient
 {
@@ -21,7 +22,11 @@ public sealed class AiChatClient
 
     public bool IsConfigured => !string.IsNullOrWhiteSpace(_apiKey);
 
-    public async Task<string> SendAsync(string taskTitle, IReadOnlyList<DialogItem> history, string userMessage, CancellationToken ct)
+    public async Task<string> SendAsync(
+        string taskTitle,
+        IReadOnlyList<DialogItem> history,
+        string userMessage,
+        CancellationToken ct)
     {
         if (!IsConfigured)
             throw new InvalidOperationException("Не найден GROQ_API_KEY. Задайте переменную окружения и повторите.");
@@ -50,8 +55,6 @@ public sealed class AiChatClient
             ["messages"] = messages
         };
 
-        // Groq поддерживает OpenAI-compatible REST API:
-        // POST https://api.groq.com/openai/v1/chat/completions
         using var req = new HttpRequestMessage(HttpMethod.Post, $"{_baseUrl}/v1/chat/completions");
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _apiKey);
         req.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");

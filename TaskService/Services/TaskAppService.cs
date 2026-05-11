@@ -1,20 +1,7 @@
-﻿namespace TaskService;
+using TaskService.Models;
+using TaskService.Storage;
 
-public enum TaskDateField
-{
-    AddedDate = 1,
-    Deadline = 2
-}
-
-public enum TaskSortField
-{
-    Title = 1,
-    Category = 2,
-    Importance = 3,
-    Status = 4,
-    DateAdded = 5,
-    Deadline = 6
-}
+namespace TaskService.Services;
 
 public sealed class TaskAppService
 {
@@ -102,10 +89,10 @@ public sealed class TaskAppService
         var before = _tasks.Count;
         _tasks.RemoveAll(t => t.Id == id);
         if (_tasks.Count == before)
+        {
             throw new ArgumentException("Задача не найдена");
+        }
 
-        // диалоги/результаты привязаны по названию задачи (по заданию),
-        // поэтому при удалении задачи ничего "жёстко" не каскадируем.
         SaveTasks();
     }
 
@@ -116,72 +103,91 @@ public sealed class TaskAppService
             .OrderBy(c => c, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-    public IEnumerable<TaskItem> SearchTasksByTitle(string titlePart)
+    public IEnumerable<TaskItem> SearchTasks(string query)
     {
-        titlePart = (titlePart ?? "").Trim();
-        if (string.IsNullOrWhiteSpace(titlePart))
-            throw new ArgumentException("Введите строку для поиска");
-
-        return _tasks.Where(t => t.Title.Contains(titlePart, StringComparison.OrdinalIgnoreCase));
-    }
-
-    public IEnumerable<TaskItem> SearchTasksByCategory(string category)
-    {
-        category = (category ?? "").Trim();
-        if (string.IsNullOrWhiteSpace(category))
-            throw new ArgumentException("Введите категорию");
-
-        return _tasks.Where(t => string.Equals(t.Category, category, StringComparison.OrdinalIgnoreCase));
-    }
-
-    public IEnumerable<TaskItem> SearchTasksByImportance(PriorityLevel importance) =>
-        _tasks.Where(t => t.Importance == importance);
-
-    public IEnumerable<TaskItem> SearchTasksByStatus(bool isCompleted) =>
-        _tasks.Where(t => t.IsCompleted == isCompleted);
-
-    public IEnumerable<TaskItem> SearchTasksByDate(TaskDateField field, DateOnly date)
-    {
-        return field switch
+        query = (query ?? string.Empty).Trim();
+        if (query.Length == 0)
         {
-            TaskDateField.AddedDate => _tasks.Where(t => t.AddedDate == date),
-            TaskDateField.Deadline => _tasks.Where(t => t.Deadline.HasValue && t.Deadline.Value == date),
-            _ => _tasks
-        };
+            throw new ArgumentException("Введите текст для поиска");
+        }
+        string q = query.ToLowerInvariant();
+        DateOnly? date = null;
+
+        if (DateOnly.TryParseExact(query, "dd.MM.yyyy", out var parsedDate))
+        {
+            date = parsedDate;
+        }
+
+        PriorityLevel? importance = TryParseImportance(q);
+        bool? status = TryParseStatus(q);
+        var result = new List<TaskItem>();
+        for (int i = 0; i < _tasks.Count; i++)
+        {
+            var t = _tasks[i];
+            bool textMatch =
+                t.Title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                t.Category.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                (!string.IsNullOrWhiteSpace(t.Description) &&
+                 t.Description.Contains(query, StringComparison.OrdinalIgnoreCase));
+
+
+            bool importanceMatch = importance.HasValue && t.Importance == importance.Value;
+            bool statusMatch = status.HasValue && t.IsCompleted == status.Value;
+            bool dateMatch =
+                date.HasValue &&
+                (t.AddedDate == date.Value ||
+                 (t.Deadline.HasValue && t.Deadline.Value == date.Value));
+
+            if (textMatch || importanceMatch || statusMatch || dateMatch)
+            {
+                result.Add(t);
+            }
+        }
+        return result;
     }
 
-    public IEnumerable<TaskItem> SortTasks(IEnumerable<TaskItem> tasks, TaskSortField field, bool ascending)
+    public List<TaskItem> SortTasks(List<TaskItem> tasks, TaskSortField field, bool ascending)
     {
-        IOrderedEnumerable<TaskItem> ordered = field switch
+        var sorted = new List<TaskItem>();
+        foreach (var task in tasks)
+            sorted.Add(task);
+
+        var textComparer = StringComparer.OrdinalIgnoreCase;
+        var direction = ascending ? 1 : -1;
+
+        sorted.Sort((a, b) =>
         {
-            TaskSortField.Title => ascending
-                ? tasks.OrderBy(t => t.Title, StringComparer.OrdinalIgnoreCase)
-                : tasks.OrderByDescending(t => t.Title, StringComparer.OrdinalIgnoreCase),
+            var primary = field switch
+            {
+                TaskSortField.Title => textComparer.Compare(a.Title, b.Title),
+                TaskSortField.Category => textComparer.Compare(a.Category, b.Category),
+                TaskSortField.Importance => a.Importance.CompareTo(b.Importance),
+                TaskSortField.Status => a.IsCompleted.CompareTo(b.IsCompleted),
+                TaskSortField.DateAdded => a.AddedDate.CompareTo(b.AddedDate),
+                TaskSortField.Deadline => CompareDeadline(a, b),
+                _ => a.Id.CompareTo(b.Id)
+            };
 
-            TaskSortField.Category => ascending
-                ? tasks.OrderBy(t => t.Category, StringComparer.OrdinalIgnoreCase)
-                : tasks.OrderByDescending(t => t.Category, StringComparer.OrdinalIgnoreCase),
+            if (primary != 0)
+                return primary * direction;
 
-            TaskSortField.Importance => ascending
-                ? tasks.OrderBy(t => t.Importance)
-                : tasks.OrderByDescending(t => t.Importance),
+            // Стабильный и предсказуемый tie-breaker.
+            return a.Id.CompareTo(b.Id);
+        });
 
-            TaskSortField.Status => ascending
-                ? tasks.OrderBy(t => t.IsCompleted)
-                : tasks.OrderByDescending(t => t.IsCompleted),
+        return sorted;
+    }
 
-            TaskSortField.DateAdded => ascending
-                ? tasks.OrderBy(t => t.AddedDate)
-                : tasks.OrderByDescending(t => t.AddedDate),
+    private static int CompareDeadline(TaskItem a, TaskItem b)
+    {
+        var aHas = a.Deadline.HasValue;
+        var bHas = b.Deadline.HasValue;
 
-            TaskSortField.Deadline => ascending
-                ? tasks.OrderBy(t => t.Deadline.HasValue ? 0 : 1).ThenBy(t => t.Deadline)
-                : tasks.OrderBy(t => t.Deadline.HasValue ? 0 : 1).ThenByDescending(t => t.Deadline),
-
-            _ => tasks.OrderBy(t => t.Id)
-        };
-
-        return ordered.ThenBy(t => t.Id);
+        if (aHas && bHas)
+            return a.Deadline!.Value.CompareTo(b.Deadline!.Value);
+        if (aHas) return -1;
+        if (bHas) return 1;
+        return 0;
     }
 
     // ---------- DIALOGS ----------
@@ -223,11 +229,30 @@ public sealed class TaskAppService
     // ---------- RESULTS ----------
     public IReadOnlyList<ResultItem> GetResults() => _results;
 
-    public ResultItem AddResult(string taskTitle, string description, DateOnly completedDate)
+    public ResultItem? GetResultById(int id) =>
+        _results.FirstOrDefault(r => r.Id == id);
+
+    /// <summary>Находит задачу по сохранённому TaskId или по названию (старые записи).</summary>
+    public TaskItem? FindTaskForResult(ResultItem result)
+    {
+        if (result.TaskId > 0)
+        {
+            var byId = _tasks.FirstOrDefault(t => t.Id == result.TaskId);
+            if (byId is not null)
+                return byId;
+        }
+
+        return _tasks.FirstOrDefault(t =>
+            string.Equals(t.Title, result.TaskTitle, StringComparison.OrdinalIgnoreCase));
+    }
+
+    public ResultItem AddResult(int taskId, string taskTitle, string description, DateTime completedAt)
     {
         taskTitle = (taskTitle ?? "").Trim();
         description = (description ?? "").Trim();
 
+        if (taskId <= 0)
+            throw new ArgumentException("Некорректный ID задачи");
         if (string.IsNullOrWhiteSpace(taskTitle))
             throw new ArgumentException("Название задачи не может быть пустым");
         if (string.IsNullOrWhiteSpace(description))
@@ -237,9 +262,10 @@ public sealed class TaskAppService
         var item = new ResultItem
         {
             Id = id,
+            TaskId = taskId,
             TaskTitle = taskTitle,
             Description = description,
-            CompletedDate = completedDate
+            CompletedAt = completedAt
         };
 
         _results.Add(item);
@@ -251,4 +277,30 @@ public sealed class TaskAppService
     public void SaveTasks() => _storage.SaveTasks(_tasks);
     public void SaveDialogs() => _storage.SaveDialogs(_dialogs);
     public void SaveResults() => _storage.SaveResults(_results);
+
+    private static PriorityLevel? TryParseImportance(string q)
+    {
+        // числа/слова
+        if (q is "1" or "low" or "низкий" or "низкая") return PriorityLevel.Low;
+        if (q is "2" or "medium" or "средний" or "средняя") return PriorityLevel.Medium;
+        if (q is "3" or "high" or "высокий" or "высокая") return PriorityLevel.High;
+
+        if (q.Contains("низк")) return PriorityLevel.Low;
+        if (q.Contains("средн")) return PriorityLevel.Medium;
+        if (q.Contains("высок")) return PriorityLevel.High;
+
+        return null;
+    }
+
+    private static bool? TryParseStatus(string q)
+    {
+        if (q.Contains("выполн")) return true;
+        if (q.Contains("готов")) return true;
+
+        if (q.Contains("не выполн") || q.Contains("невыполн") || q.Contains("не готов"))
+            return false;
+
+        return null;
+    }
 }
+

@@ -1,28 +1,30 @@
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using TaskService.Models;
 
-namespace TaskService;
+namespace TaskService.Storage;
 
 public sealed class AppStorage
 {
     private readonly JsonSerializerOptions _jsonOptions = new()
     {
         WriteIndented = true,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
         Converters = { new JsonStringEnumConverter() }
     };
 
+    public string BaseDirectory { get; }
     public string TasksPath { get; }
     public string DialogsPath { get; }
     public string ResultsPath { get; }
 
-    public AppStorage(string baseDirectory)
+    public AppStorage()
     {
-        if (string.IsNullOrWhiteSpace(baseDirectory))
-            baseDirectory = AppContext.BaseDirectory;
-
-        TasksPath = Path.Combine(baseDirectory, "tasks.json");
-        DialogsPath = Path.Combine(baseDirectory, "dialogs.json");
-        ResultsPath = Path.Combine(baseDirectory, "results.json");
+        BaseDirectory = ProjectRootLocator.FindProjectRoot("TaskService.csproj");
+        TasksPath = Path.Combine(BaseDirectory, "tasks.json");
+        DialogsPath = Path.Combine(BaseDirectory, "dialogs.json");
+        ResultsPath = Path.Combine(BaseDirectory, "results.json");
     }
 
     public List<TaskItem> LoadTasks() => LoadList<TaskItem>(TasksPath);
@@ -39,8 +41,8 @@ public sealed class AppStorage
         EnsureFileExists(DialogsPath);
         EnsureFileExists(ResultsPath);
     }
-    
-    private void EnsureFileExists(string path)
+
+    private static void EnsureFileExists(string path)
     {
         if (File.Exists(path)) return;
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
