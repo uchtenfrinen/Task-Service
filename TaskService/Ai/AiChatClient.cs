@@ -24,7 +24,7 @@ public sealed class AiChatClient
 
     public async Task<string> SendAsync(
         string taskTitle,
-        IReadOnlyList<DialogItem> history,
+        List<DialogItem> history,
         string userMessage,
         CancellationToken ct)
     {

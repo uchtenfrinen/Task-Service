@@ -20,7 +20,7 @@ public sealed class TaskAppService
     }
 
     // ---------- TASKS ----------
-    public IReadOnlyList<TaskItem> GetTasks() => _tasks;
+    public List<TaskItem> GetTasks() => _tasks;
 
     public TaskItem GetTaskById(int id) =>
         _tasks.FirstOrDefault(t => t.Id == id) ?? throw new ArgumentException("Задача не найдена");
@@ -98,12 +98,11 @@ public sealed class TaskAppService
 
     public List<string> GetAllCategories() =>
         _tasks.Select(t => t.Category)
-            .Where(c => !string.IsNullOrWhiteSpace(c))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Where(c => !string.IsNullOrWhiteSpace(c))  
             .OrderBy(c => c, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-    public IEnumerable<TaskItem> SearchTasks(string query)
+    public List<TaskItem> SearchTasks(string query)
     {
         query = (query ?? string.Empty).Trim();
         if (query.Length == 0)
@@ -191,9 +190,9 @@ public sealed class TaskAppService
     }
 
     // ---------- DIALOGS ----------
-    public IReadOnlyList<DialogItem> GetDialogs() => _dialogs;
+    public List<DialogItem> GetDialogs() => _dialogs;
 
-    public IReadOnlyList<DialogItem> GetDialogsForTaskTitle(string taskTitle) =>
+    public List<DialogItem> GetDialogsForTaskTitle(string taskTitle) =>
         _dialogs.Where(d => string.Equals(d.TaskTitle, taskTitle, StringComparison.OrdinalIgnoreCase))
             .OrderBy(d => d.Id)
             .ToList();
@@ -227,7 +226,7 @@ public sealed class TaskAppService
     }
 
     // ---------- RESULTS ----------
-    public IReadOnlyList<ResultItem> GetResults() => _results;
+    public List<ResultItem> GetResults() => _results;
 
     public ResultItem? GetResultById(int id) =>
         _results.FirstOrDefault(r => r.Id == id);

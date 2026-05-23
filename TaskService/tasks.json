@@ -1,32 +1,62 @@
 [
   {
-    "Id": 1,
-    "Title": "йцу",
-    "Category": "фыв",
-    "Description": "",
-    "Importance": "Medium",
-    "AddedDate": "2026-04-14",
-    "Deadline": null,
-    "IsCompleted": true
-  },
-  {
     "Id": 2,
-    "Title": "фы",
-    "Category": "фы",
-    "Description": "фы",
-    "Importance": "Medium",
-    "AddedDate": "2026-04-25",
-    "Deadline": null,
-    "IsCompleted": true
+    "Title": "Подготовиться к научной конференции по физике",
+    "Category": "Учеба",
+    "Description": "Нужно подготовить текст и отрепетировать выступление",
+    "Importance": "High",
+    "AddedDate": "2026-05-21",
+    "Deadline": "2026-05-27",
+    "IsCompleted": false
   },
   {
     "Id": 3,
-    "Title": "авадафык",
-    "Category": "имя",
-    "Description": "сие",
+    "Title": "Выбросить лишние вещи",
+    "Category": "Уборка",
+    "Description": "Нужно найти старые вещи, собрать их и выбросить",
     "Importance": "Low",
-    "AddedDate": "2026-05-10",
-    "Deadline": "2026-07-06",
+    "AddedDate": "2026-05-21",
+    "Deadline": null,
+    "IsCompleted": false
+  },
+  {
+    "Id": 4,
+    "Title": "Купить новые струны для гитары",
+    "Category": "Хобби",
+    "Description": "Нужно выбрать калибр струн и производителя на замену старым",
+    "Importance": "Medium",
+    "AddedDate": "2026-05-21",
+    "Deadline": null,
+    "IsCompleted": false
+  },
+  {
+    "Id": 5,
+    "Title": "Изучить основы ООП",
+    "Category": "Программирование",
+    "Description": "Изучить абстракцию, наследование, полиморфизм, инкапсуляцию",
+    "Importance": "High",
+    "AddedDate": "2026-05-21",
+    "Deadline": "2026-06-01",
+    "IsCompleted": true
+  },
+  {
+    "Id": 6,
+    "Title": "Изучить ASP .NET Core",
+    "Category": "Программирование",
+    "Description": "",
+    "Importance": "High",
+    "AddedDate": "2026-05-22",
+    "Deadline": null,
+    "IsCompleted": false
+  },
+  {
+    "Id": 7,
+    "Title": "Прочитать книгу",
+    "Category": "Хобби",
+    "Description": "",
+    "Importance": "Medium",
+    "AddedDate": "2026-05-22",
+    "Deadline": null,
     "IsCompleted": true
   }
 ]

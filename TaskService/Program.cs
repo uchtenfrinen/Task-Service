@@ -24,7 +24,7 @@ internal static class Program
             SafeClear();
             Console.WriteLine("### Task Service ###\n");
             Console.WriteLine("1. Задачи");
-            Console.WriteLine("2. Диалоги (просмотр всех)");
+            Console.WriteLine("2. Диалоги");
             Console.WriteLine("3. Результаты");
             Console.WriteLine("4. Выход");
             Console.Write("\nВыберите действие: ");
@@ -66,25 +66,24 @@ internal static class Program
         {
             SafeClear();
             Console.WriteLine("### Задачи ###\n");
-            Console.WriteLine("1. Показать все (с сортировкой)");
+            Console.WriteLine("1. Показать все");
             Console.WriteLine("2. Поиск");
             Console.WriteLine("3. Добавить задачу");
-            Console.WriteLine("4. Выбрать задачу по ID");
-            Console.WriteLine("5. Назад");
+            Console.WriteLine("4. Назад");
             Console.Write("\nВыберите действие: ");
 
             var choice = Console.ReadLine()?.Trim();
             switch (choice)
             {
                 case "1":
-                    ListAndSelect(app, app.GetTasks().ToList(), allowSelect: true, out var selected1);
+                    ListAndSelect(app, app.GetTasks(), allowSelect: true, out var selected1);
                     if (selected1 is not null)
                         await TaskActionsMenu(app, ai, selected1.Id);
                     break;
                 case "2":
                     var filtered = SearchTasksMenu(app);
                     if (filtered is null) break;
-                    ListAndSelect(app, filtered.ToList(), allowSelect: true, out var selected2);
+                    ListAndSelect(app, filtered, allowSelect: true, out var selected2);
                     if (selected2 is not null)
                         await TaskActionsMenu(app, ai, selected2.Id);
                     break;
@@ -92,10 +91,6 @@ internal static class Program
                     AddTaskInteractive(app);
                     break;
                 case "4":
-                    var id = ReadInt("Введите ID: ");
-                    await TaskActionsMenu(app, ai, id);
-                    break;
-                case "5":
                     return;
                 default:
                     WriteError("Неверный выбор");
@@ -114,8 +109,11 @@ internal static class Program
         var category = ReadRequired("Категория: ");
         Console.Write("Описание (можно пусто): ");
         var desc = Console.ReadLine() ?? "";
+        Console.Write("Важность (1-низкая,2-средняя,3-высокая): ");
         var importance = ReadImportance();
-        var deadline = ReadOptionalDate("Дедлайн (dd.MM.yyyy) или Enter: ");
+
+        Console.Write("Дедлайн(dd.MM.yyyy) или Enter: ");
+        var deadline = ReadOptionalDate();
 
         var created = app.AddTask(title, category, desc, importance, deadline);
         Console.WriteLine($"\nДобавлено: [{created.Id}] {created.Title}");
@@ -136,7 +134,7 @@ internal static class Program
                 if (string.IsNullOrWhiteSpace(query))
                     return null;
 
-                var list = app.SearchTasks(query).ToList();
+                var list = app.SearchTasks(query);
                 if (list.Count == 0)
                     throw new InvalidOperationException("Ничего не найдено");
 
@@ -172,6 +170,7 @@ internal static class Program
                 switch (choice)
                 {
                     case "1":
+                        Console.WriteLine("|--- Завершение задачи ---|\n");
                         CompleteTaskInteractive(app, task);
                         break;
                     case "2":
@@ -183,7 +182,8 @@ internal static class Program
                         EditTaskInteractive(app, task);
                         break;
                     case "4":
-                        if (ReadYesNo("Точно удалить? (y/n): "))
+                        Console.Write("Точно удалить? (y/n): ");
+                        if (ReadYesNo())
                         {
                             app.DeleteTask(taskId);
                             Console.WriteLine("\nУдалено");
@@ -213,7 +213,6 @@ internal static class Program
     private static void CompleteTaskInteractive(TaskAppService app, TaskItem task)
     {
         SafeClear();
-        Console.WriteLine("|--- Завершение задачи ---|\n");
         ShowTask(task);
         Console.WriteLine();
 
@@ -224,7 +223,7 @@ internal static class Program
             return;
         }
 
-        var actualDescription = ReadRequired("Фактически выполненное (описание): ");
+        var actualDescription = ReadRequired("Описание фактически выполненного: ");
         var completedAt = ReadCompletionDate(
             "Дата завершения (dd.MM.yyyy, Enter — сегодня): ");
 
@@ -244,8 +243,7 @@ internal static class Program
             if (raw.Length == 0)
                 return DateTime.Today;
 
-            if (DateOnly.TryParseExact(raw, "dd.MM.yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None,
-                    out var dateOnly))
+            if (DateOnly.TryParseExact(raw, "dd.MM.yyyy", out var dateOnly))
                 return dateOnly.ToDateTime(TimeOnly.MinValue);
 
             WriteError("Неверный формат. Пример: 10.05.2026");
@@ -268,7 +266,8 @@ internal static class Program
         var importance = ReadImportance($"Важность (1-низк,2-средн,3-высок) [{ToImportanceLabel(task.Importance)}]: ", allowEmpty: true)
                          ?? task.Importance;
 
-        var deadlineInput = ReadOptionalDate($"Дедлайн (dd.MM.yyyy) [{(task.Deadline.HasValue ? task.Deadline.Value.ToString("dd.MM.yyyy") : "—")}], '-' убрать: ");
+        Console.WriteLine($"Дедлайн (dd.MM.yyyy) [{(task.Deadline.HasValue ? task.Deadline.Value.ToString("dd.MM.yyyy") : "—")}], '-' убрать: ");
+        var deadlineInput = ReadOptionalDate();
         var deadline = deadlineInput is null
             ? (ReadLastInputWasDash ? null : task.Deadline)
             : deadlineInput;
@@ -288,7 +287,7 @@ internal static class Program
             return;
         }
 
-        var sorted = SortTasksInteractive(app, tasks).ToList();
+        var sorted = SortTasksInteractive(app, tasks);
 
         SafeClear();
         Console.WriteLine("|--- Список задач ---|\n");
@@ -324,7 +323,7 @@ internal static class Program
         }
     }
 
-    private static IEnumerable<TaskItem> SortTasksInteractive(TaskAppService app, IEnumerable<TaskItem> tasks)
+    private static List<TaskItem> SortTasksInteractive(TaskAppService app, List<TaskItem> tasks)
     {
         SafeClear();
         Console.WriteLine("|--- Сортировка ---|\n");
@@ -338,14 +337,18 @@ internal static class Program
 
         var fieldRaw = Console.ReadLine()?.Trim();
         if (string.IsNullOrWhiteSpace(fieldRaw))
-            return tasks.OrderBy(t => t.Id);
+        {
+            var copy = new List<TaskItem>(tasks);
+            copy.Sort((a, b) => a.Id.CompareTo(b.Id));
+            return copy;
+        }
 
         if (!int.TryParse(fieldRaw, out var f) || f < 1 || f > 6)
             throw new ArgumentException("Неверное поле сортировки");
 
         var ascending = ReadYesNo("По возрастанию? (y/n): ");
         var field = (TaskSortField)f;
-        return app.SortTasks(tasks.ToList(), field, ascending);
+        return app.SortTasks(tasks, field, ascending);
     }
 
     private static void ShowTask(TaskItem t)
@@ -359,7 +362,7 @@ internal static class Program
         Console.WriteLine($"Статус: {(t.IsCompleted ? "выполнено" : "не выполнено")}");
     }
 
-    private static void ShowDialogs(IReadOnlyList<DialogItem> dialogs)
+    private static void ShowDialogs(List<DialogItem> dialogs)
     {
         SafeClear();
         Console.WriteLine("### Диалоги ###\n");
@@ -418,7 +421,7 @@ internal static class Program
     private static void ShowResultDetails(TaskAppService app, ResultItem r)
     {
         SafeClear();
-        Console.WriteLine("|--- Карточка результата ---|\n");
+        Console.WriteLine("|--- Результат выполненной задачи ---|\n");
 
         var task = app.FindTaskForResult(r);
 
@@ -467,7 +470,7 @@ internal static class Program
             return;
         }
 
-        var history = app.GetDialogsForTaskTitle(task.Title).ToList();
+        var history = app.GetDialogsForTaskTitle(task.Title);
         if (history.Count > 0)
         {
             Console.WriteLine("История:\n");
@@ -496,7 +499,7 @@ internal static class Program
             var userText = text.Trim();
             app.AddDialogMessage(task.Title, "user", userText, DateOnly.FromDateTime(DateTime.Now));
 
-            history = app.GetDialogsForTaskTitle(task.Title).ToList();
+            history = app.GetDialogsForTaskTitle(task.Title);
             try
             {
                 var answer = await ai.SendAsync(task.Title, history, userText, CancellationToken.None);
@@ -586,11 +589,10 @@ internal static class Program
         }
     }
 
-    private static bool ReadYesNo(string prompt)
+    private static bool ReadYesNo()
     {
         while (true)
         {
-            Console.Write(prompt);
             var s = (Console.ReadLine() ?? "").Trim().ToLowerInvariant();
             if (s is "y" or "yes" or "д" or "да") return true;
             if (s is "n" or "no" or "н" or "нет") return false;
@@ -601,11 +603,10 @@ internal static class Program
     private static PriorityLevel ReadImportance() =>
         ReadImportance("Важность (1-низк,2-средн,3-высок): ", allowEmpty: false)!.Value;
 
-    private static PriorityLevel? ReadImportance(string prompt, bool allowEmpty)
+    private static PriorityLevel? ReadImportance(bool allowEmpty)
     {
         while (true)
         {
-            Console.Write(prompt);
             var raw = (Console.ReadLine() ?? "").Trim();
             if (allowEmpty && raw.Length == 0) return null;
 
@@ -637,12 +638,11 @@ internal static class Program
         }
     }
 
-    private static DateOnly? ReadOptionalDate(string prompt)
+    private static DateOnly? ReadOptionalDate()
     {
         ReadLastInputWasDash = false;
         while (true)
         {
-            Console.Write(prompt);
             var raw = (Console.ReadLine() ?? "").Trim();
             if (raw.Length == 0) return null;
             if (raw == "-")
