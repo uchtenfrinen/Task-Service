@@ -60,7 +60,6 @@ public sealed class AppStorage
         }
         catch
         {
-            // Некорректный JSON или неподдерживаемый формат — считаем как "пусто"
             return new List<T>();
         }
     }

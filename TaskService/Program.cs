@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+﻿using System.Text.RegularExpressions;
 using TaskService.Ai;
 using TaskService.Models;
 using TaskService.Services;
@@ -52,9 +52,9 @@ internal static class Program
                         break;
                 }
             }
-            catch (Exception ex)
+            catch (Exception exception)
             {
-                WriteError(ex.Message);
+                WriteError(exception.Message);
                 Pause();
             }
         }
@@ -76,16 +76,23 @@ internal static class Program
             switch (choice)
             {
                 case "1":
-                    ListAndSelect(app, app.GetTasks(), allowSelect: true, out var selected1);
-                    if (selected1 is not null)
+                    ListAndSelect(app, app.GetTasks(), out var selected1);
+                    if (selected1 != null)
+                    {
                         await TaskActionsMenu(app, ai, selected1.Id);
+                    }
                     break;
                 case "2":
                     var filtered = SearchTasksMenu(app);
-                    if (filtered is null) break;
-                    ListAndSelect(app, filtered, allowSelect: true, out var selected2);
-                    if (selected2 is not null)
+                    if (filtered == null)
+                    {
+                        break;
+                    }
+                    ListAndSelect(app, filtered, out var selected2);
+                    if (selected2 != null)
+                    {
                         await TaskActionsMenu(app, ai, selected2.Id);
+                    }
                     break;
                 case "3":
                     AddTaskInteractive(app);
@@ -105,17 +112,28 @@ internal static class Program
         SafeClear();
         Console.WriteLine("|--- Добавление задачи ---|\n");
 
-        var title = ReadRequired("Название: ");
-        var category = ReadRequired("Категория: ");
+        Console.Write("Название: ");
+        string title = ReadRequired();
+        Console.Write("Категория: ");
+        string category = ReadRequired();
         Console.Write("Описание (можно пусто): ");
-        var desc = Console.ReadLine() ?? "";
-        Console.Write("Важность (1-низкая,2-средняя,3-высокая): ");
-        var importance = ReadImportance();
+        string? descriptionLine = Console.ReadLine();
+        string description;
+        if (descriptionLine == null)
+        {
+            description = "";
+        }
+        else
+        {
+            description = descriptionLine;
+        }
+        Console.Write("Важность (1-низкая, 2-средняя, 3-высокая): ");
+        PriorityLevel importance = ReadImportance();
 
-        Console.Write("Дедлайн(dd.MM.yyyy) или Enter: ");
-        var deadline = ReadOptionalDate();
+        Console.Write("Дедлайн (dd.MM.yyyy) или Enter: ");
+        DateOnly? deadline = ReadOptionalDate();
 
-        var created = app.AddTask(title, category, desc, importance, deadline);
+        TaskItem created = app.AddTask(title, category, description, importance, deadline);
         Console.WriteLine($"\nДобавлено: [{created.Id}] {created.Title}");
         Pause();
     }
@@ -132,17 +150,21 @@ internal static class Program
             try
             {
                 if (string.IsNullOrWhiteSpace(query))
+                {
                     return null;
+                }
 
                 var list = app.SearchTasks(query);
                 if (list.Count == 0)
+                {
                     throw new InvalidOperationException("Ничего не найдено");
+                }
 
                 return list;
             }
-            catch (Exception ex)
+            catch (Exception exception)
             {
-                WriteError(ex.Message);
+                WriteError(exception.Message);
                 Pause();
             }
         }
@@ -202,9 +224,9 @@ internal static class Program
                         break;
                 }
             }
-            catch (Exception ex)
+            catch (Exception exception)
             {
-                WriteError(ex.Message);
+                WriteError(exception.Message);
                 Pause();
             }
         }
@@ -223,9 +245,10 @@ internal static class Program
             return;
         }
 
-        var actualDescription = ReadRequired("Описание фактически выполненного: ");
-        var completedAt = ReadCompletionDate(
-            "Дата завершения (dd.MM.yyyy, Enter — сегодня): ");
+        Console.Write("Описание фактически выполненного: ");
+        string actualDescription = ReadRequired();
+        Console.Write("Дата завершения (dd.MM.yyyy, Enter — сегодня): ");
+        DateTime completedAt = ReadCompletionDate();
 
         app.AddResult(task.Id, task.Title, actualDescription, completedAt);
         app.SetTaskCompleted(task.Id, true);
@@ -233,20 +256,32 @@ internal static class Program
         Pause();
     }
 
-    /// <summary>Возвращает дату в 00:00:00 локального времени; пустой ввод — сегодня.</summary>
-    private static DateTime ReadCompletionDate(string prompt)
+    private static DateTime ReadCompletionDate()
     {
         while (true)
         {
-            Console.Write(prompt);
-            var raw = Console.ReadLine()?.Trim() ?? "";
-            if (raw.Length == 0)
+            string? completionDateLine = Console.ReadLine();
+            string inputLine;
+            if (completionDateLine == null)
+            {
+                inputLine = "";
+            }
+            else
+            {
+                inputLine = completionDateLine.Trim();
+            }
+
+            if (inputLine.Length == 0)
+            {
                 return DateTime.Today;
+            }
 
-            if (DateOnly.TryParseExact(raw, "dd.MM.yyyy", out var dateOnly))
-                return dateOnly.ToDateTime(TimeOnly.MinValue);
+            if (TryParseDateByRegex(inputLine, out DateOnly completionDate))
+            {
+                return completionDate.ToDateTime(TimeOnly.MinValue);
+            }
 
-            WriteError("Неверный формат. Пример: 10.05.2026");
+            WriteError("Неверный формат даты. Пример: 10.05.2026");
         }
     }
 
@@ -257,27 +292,98 @@ internal static class Program
         ShowTask(task);
 
         Console.WriteLine("\nВведите новые значения (Enter = оставить как есть).");
-        var title = ReadOptional($"Название [{task.Title}]: ") ?? task.Title;
-        var category = ReadOptional($"Категория [{task.Category}]: ") ?? task.Category;
-        Console.Write($"Описание [{(string.IsNullOrWhiteSpace(task.Description) ? "—" : task.Description)}]: ");
-        var descInput = Console.ReadLine();
-        var desc = descInput is null ? task.Description : descInput.Trim();
 
-        var importance = ReadImportance($"Важность (1-низк,2-средн,3-высок) [{ToImportanceLabel(task.Importance)}]: ", allowEmpty: true)
-                         ?? task.Importance;
+        Console.Write($"Название [{task.Title}]: ");
+        string? titleInput = ReadOptional();
+        string title;
+        if (titleInput == null)
+        {
+            title = task.Title;
+        }
+        else
+        {
+            title = titleInput;
+        }
 
-        Console.WriteLine($"Дедлайн (dd.MM.yyyy) [{(task.Deadline.HasValue ? task.Deadline.Value.ToString("dd.MM.yyyy") : "—")}], '-' убрать: ");
-        var deadlineInput = ReadOptionalDate();
-        var deadline = deadlineInput is null
-            ? (ReadLastInputWasDash ? null : task.Deadline)
-            : deadlineInput;
+        Console.Write($"Категория [{task.Category}]: ");
+        string? categoryInput = ReadOptional();
+        string category;
+        if (categoryInput == null)
+        {
+            category = task.Category;
+        }
+        else
+        {
+            category = categoryInput;
+        }
 
-        app.UpdateTask(task.Id, title, category, desc, importance, deadline);
+        string currentDescription;
+        if (string.IsNullOrWhiteSpace(task.Description))
+        {
+            currentDescription = "—";
+        }
+        else
+        {
+            currentDescription = task.Description;
+        }
+        Console.Write($"Описание [{currentDescription}]: ");
+        string? descriptionInput = Console.ReadLine();
+        string description;
+        if (descriptionInput == null)
+        {
+            description = task.Description;
+        }
+        else
+        {
+            description = descriptionInput.Trim();
+        }
+
+        Console.Write($"Важность (1-низкая, 2-средняя, 3-высокая) [{ToImportanceLabel(task.Importance)}]: ");
+        PriorityLevel? importanceInput = ReadImportance(allowEmpty: true);
+        PriorityLevel importance;
+        if (importanceInput == null)
+        {
+            importance = task.Importance;
+        }
+        else
+        {
+            importance = importanceInput.Value;
+        }
+
+        string currentDeadline;
+        if (task.Deadline.HasValue)
+        {
+            currentDeadline = task.Deadline.Value.ToString("dd.MM.yyyy");
+        }
+        else
+        {
+            currentDeadline = "—";
+        }
+        Console.WriteLine($"Дедлайн (dd.MM.yyyy) [{currentDeadline}], '-' убрать: ");
+        DateOnly? deadlineInput = ReadOptionalDate();
+        DateOnly? deadline;
+        if (deadlineInput == null)
+        {
+            if (ReadLastInputWasDash)
+            {
+                deadline = null;
+            }
+            else
+            {
+                deadline = task.Deadline;
+            }
+        }
+        else
+        {
+            deadline = deadlineInput;
+        }
+
+        app.UpdateTask(task.Id, title, category, description, importance, deadline);
         Console.WriteLine("\nСохранено");
         Pause();
     }
 
-    private static void ListAndSelect(TaskAppService app, List<TaskItem> tasks, bool allowSelect, out TaskItem? selected)
+    private static void ListAndSelect(TaskAppService app, List<TaskItem> tasks, out TaskItem? selected)
     {
         selected = null;
         if (tasks.Count == 0)
@@ -287,40 +393,97 @@ internal static class Program
             return;
         }
 
-        var sorted = SortTasksInteractive(app, tasks);
+        List<TaskItem> sortedTasks = SortTasksInteractive(app, tasks);
 
         SafeClear();
         Console.WriteLine("|--- Список задач ---|\n");
-        foreach (var t in sorted)
+        Console.WriteLine("#------#---------------------#---------------------#------------#------------------#--------------#-------------#");
+        Console.WriteLine("#  ID  #       TITLE         #       CATEGORY      #    IMP.    #      STATUS      #  ADDED DATE  #   DEADLNE   #");
+        Console.WriteLine("#------#---------------------#---------------------#------------#------------------#--------------#-------------#");
+        foreach (TaskItem task in sortedTasks)
         {
-            var status = t.IsCompleted ? "выполнено" : "не выполнено";
-            Console.WriteLine($"[{t.Id}] {t.Title} | {t.Category} | важность: {ToImportanceLabel(t.Importance)} | {status} | добавлено: {t.AddedDate:dd.MM.yyyy} | дедлайн: {(t.Deadline.HasValue ? t.Deadline.Value.ToString("dd.MM.yyyy") : "—")}");
-        }
+            string statusText;
+            if (task.IsCompleted)
+            {
+                statusText = "выполнено";
+            }
+            else
+            {
+                statusText = "не выполнено";
+            }
 
-        if (!allowSelect)
-        {
-            Pause();
-            return;
+            string deadlineText;
+            if (task.Deadline.HasValue)
+            {
+                deadlineText = task.Deadline.Value.ToString("dd.MM.yyyy");
+            }
+            else
+            {
+                deadlineText = "—";
+            }
+
+            var added = task.AddedDate.ToString("dd.MM.yyyy");
+            List<string> titleLines = SplitTextByWidth(task.Title, 19);
+            for (int titleLineIndex = 0; titleLineIndex < titleLines.Count; titleLineIndex++)
+            {
+                string titleLine = titleLines[titleLineIndex];
+                if (titleLineIndex == 0)
+                {
+                    Console.WriteLine($"# {task.Id,4} # {titleLine,-19} # {task.Category,-19} # {ToImportanceLabel(task.Importance),-10} # {statusText,-16} # {added,-12} # {deadlineText,-11} #");
+                }
+                else
+                {
+                    Console.WriteLine($"# {"",4} # {titleLine,-19} # {"",-19} # {"",-10} # {"",-16} # {"",-12} # {"",-11} #");
+                }
+
+                if (titleLineIndex == titleLines.Count - 1)
+                {
+                    Console.WriteLine("#------#---------------------#---------------------#------------#------------------#--------------#-------------#");
+                }
+            }
         }
 
         Console.Write("\nВведите ID задачи для выбора или Enter чтобы вернуться: ");
-        var raw = Console.ReadLine();
-        if (string.IsNullOrWhiteSpace(raw))
+        string? taskIdInput = Console.ReadLine();
+        if (string.IsNullOrWhiteSpace(taskIdInput))
+        {
             return;
+        }
 
-        if (!int.TryParse(raw, out var id))
+        if (!int.TryParse(taskIdInput, out int taskId))
         {
             WriteError("Неверный ID");
             Pause();
             return;
         }
 
-        selected = sorted.FirstOrDefault(t => t.Id == id);
-        if (selected is null)
+        selected = sortedTasks.FirstOrDefault(task => task.Id == taskId);
+        if (selected == null)
         {
             WriteError("Задача не найдена в текущем списке");
             Pause();
         }
+    }
+
+    private static List<string> SplitTextByWidth(string text, int width)
+    {
+        List<string> lines = new List<string>();
+        if (string.IsNullOrEmpty(text))
+        {
+            lines.Add(string.Empty);
+            return lines;
+        }
+
+        int index = 0;
+        while (index < text.Length)
+        {
+            int remainingLength = text.Length - index;
+            int currentLength = Math.Min(width, remainingLength);
+            lines.Add(text.Substring(index, currentLength));
+            index = index + currentLength;
+        }
+
+        return lines;
     }
 
     private static List<TaskItem> SortTasksInteractive(TaskAppService app, List<TaskItem> tasks)
@@ -335,31 +498,77 @@ internal static class Program
         Console.WriteLine("6. По дедлайну");
         Console.Write("\nВыберите поле (Enter = без сортировки): ");
 
-        var fieldRaw = Console.ReadLine()?.Trim();
-        if (string.IsNullOrWhiteSpace(fieldRaw))
+        string? sortFieldLine = Console.ReadLine();
+        string? sortFieldInput;
+        if (sortFieldLine == null)
         {
-            var copy = new List<TaskItem>(tasks);
-            copy.Sort((a, b) => a.Id.CompareTo(b.Id));
-            return copy;
+            sortFieldInput = null;
+        }
+        else
+        {
+            sortFieldInput = sortFieldLine.Trim();
+        }
+        if (string.IsNullOrWhiteSpace(sortFieldInput))
+        {
+            List<TaskItem> tasksSortedById = new List<TaskItem>(tasks);
+            tasksSortedById.Sort((left, right) => left.Id.CompareTo(right.Id));
+            return tasksSortedById;
         }
 
-        if (!int.TryParse(fieldRaw, out var f) || f < 1 || f > 6)
+        if (!int.TryParse(sortFieldInput, out int sortFieldNumber))
+        {
             throw new ArgumentException("Неверное поле сортировки");
+        }
+        if (sortFieldNumber < 1 || sortFieldNumber > 6)
+        {
+            throw new ArgumentException("Неверное поле сортировки");
+        }
 
-        var ascending = ReadYesNo("По возрастанию? (y/n): ");
-        var field = (TaskSortField)f;
-        return app.SortTasks(tasks, field, ascending);
+        Console.Write("По возрастанию? (y/n): ");
+        bool ascending = ReadYesNo();
+        TaskSortField sortField = (TaskSortField)sortFieldNumber;
+        return app.SortTasks(tasks, sortField, ascending);
     }
 
-    private static void ShowTask(TaskItem t)
+    private static void ShowTask(TaskItem task)
     {
-        Console.WriteLine($"[{t.Id}] {t.Title}");
-        Console.WriteLine($"Категория: {t.Category}");
-        Console.WriteLine($"Описание: {(string.IsNullOrWhiteSpace(t.Description) ? "—" : t.Description)}");
-        Console.WriteLine($"Важность: {ToImportanceLabel(t.Importance)}");
-        Console.WriteLine($"Дата добавления: {t.AddedDate:dd.MM.yyyy}");
-        Console.WriteLine($"Дедлайн: {(t.Deadline.HasValue ? t.Deadline.Value.ToString("dd.MM.yyyy") : "—")}");
-        Console.WriteLine($"Статус: {(t.IsCompleted ? "выполнено" : "не выполнено")}");
+        string descriptionText;
+        if (string.IsNullOrWhiteSpace(task.Description))
+        {
+            descriptionText = "—";
+        }
+        else
+        {
+            descriptionText = task.Description;
+        }
+
+        string deadlineText;
+        if (task.Deadline.HasValue)
+        {
+            deadlineText = task.Deadline.Value.ToString("dd.MM.yyyy");
+        }
+        else
+        {
+            deadlineText = "—";
+        }
+
+        string statusText;
+        if (task.IsCompleted)
+        {
+            statusText = "выполнено";
+        }
+        else
+        {
+            statusText = "не выполнено";
+        }
+
+        Console.WriteLine($"[{task.Id}] {task.Title}");
+        Console.WriteLine($"Категория: {task.Category}");
+        Console.WriteLine($"Описание: {descriptionText}");
+        Console.WriteLine($"Важность: {ToImportanceLabel(task.Importance)}");
+        Console.WriteLine($"Дата добавления: {task.AddedDate:dd.MM.yyyy}");
+        Console.WriteLine($"Дедлайн: {deadlineText}");
+        Console.WriteLine($"Статус: {statusText}");
     }
 
     private static void ShowDialogs(List<DialogItem> dialogs)
@@ -372,8 +581,11 @@ internal static class Program
             return;
         }
 
-        foreach (var d in dialogs.OrderBy(d => d.Id))
-            Console.WriteLine($"[{d.Id}] {d.TaskTitle} | {d.Role} | {d.SentDate:dd.MM.yyyy}\n{d.Message}\n");
+        foreach (DialogItem dialog in dialogs.OrderBy(dialog => dialog.Id))
+        {
+            Console.WriteLine(
+                $"[{dialog.Id}] {dialog.TaskTitle} | {dialog.Role} | {dialog.SentDate:dd.MM.yyyy}\n{dialog.Message}\n");
+        }
     }
 
     private static void ResultsMenu(TaskAppService app)
@@ -390,23 +602,28 @@ internal static class Program
                 return;
             }
 
-            foreach (var r in results.OrderBy(r => r.Id))
-                Console.WriteLine($"[{r.Id}] {r.TaskTitle} | {r.CompletedAt:dd.MM.yyyy}\n{r.Description}\n");
+            foreach (ResultItem resultItem in results.OrderBy(item => item.Id))
+            {
+                Console.WriteLine(
+                    $"[{resultItem.Id}] {resultItem.TaskTitle} | {resultItem.CompletedAt:dd.MM.yyyy}\n{resultItem.Description}\n");
+            }
 
             Console.Write("\nВведите ID результата для подробностей или Enter — назад: ");
-            var raw = Console.ReadLine();
-            if (string.IsNullOrWhiteSpace(raw))
+            string? resultIdInput = Console.ReadLine();
+            if (string.IsNullOrWhiteSpace(resultIdInput))
+            {
                 return;
+            }
 
-            if (!int.TryParse(raw.Trim(), out var id))
+            if (!int.TryParse(resultIdInput.Trim(), out int resultId))
             {
                 WriteError("Неверный ID");
                 Pause();
                 continue;
             }
 
-            var result = app.GetResultById(id);
-            if (result is null)
+            ResultItem? result = app.GetResultById(resultId);
+            if (result == null)
             {
                 WriteError("Результат не найден");
                 Pause();
@@ -418,42 +635,72 @@ internal static class Program
         }
     }
 
-    private static void ShowResultDetails(TaskAppService app, ResultItem r)
+    private static void ShowResultDetails(TaskAppService app, ResultItem result)
     {
         SafeClear();
         Console.WriteLine("|--- Результат выполненной задачи ---|\n");
 
-        var task = app.FindTaskForResult(r);
+        TaskItem? relatedTask = app.FindTaskForResult(result);
 
-        var title = task?.Title ?? r.TaskTitle;
-        var category = task?.Category ?? "— (задача не найдена)";
-        var importance = task is not null ? ToImportanceLabel(task.Importance) : "— (задача не найдена)";
-        var plannedDescription = task is not null
-            ? (string.IsNullOrWhiteSpace(task.Description) ? "—" : task.Description)
-            : "— (задача не найдена)";
-        var startDate = task is not null ? task.AddedDate.ToString("dd.MM.yyyy") : "— (задача не найдена)";
+        string title;
+        string category;
+        string importanceText;
+        string plannedDescription;
+        string startDate;
+
+        if (relatedTask == null)
+        {
+            title = result.TaskTitle;
+            category = "— (задача не найдена)";
+            importanceText = "— (задача не найдена)";
+            plannedDescription = "— (задача не найдена)";
+            startDate = "— (задача не найдена)";
+        }
+        else
+        {
+            title = relatedTask.Title;
+            category = relatedTask.Category;
+            importanceText = ToImportanceLabel(relatedTask.Importance);
+            if (string.IsNullOrWhiteSpace(relatedTask.Description))
+            {
+                plannedDescription = "—";
+            }
+            else
+            {
+                plannedDescription = relatedTask.Description;
+            }
+            startDate = relatedTask.AddedDate.ToString("dd.MM.yyyy");
+        }
 
         Console.WriteLine($"Название: {title}");
         Console.WriteLine($"Категория: {category}");
-        Console.WriteLine($"Важность: {importance}");
+        Console.WriteLine($"Важность: {importanceText}");
         Console.WriteLine($"Описание планируемое: {plannedDescription}");
-        Console.WriteLine($"Описание фактически выполненного: {r.Description}");
+        Console.WriteLine($"Описание фактически выполненного: {result.Description}");
         Console.WriteLine($"Дата старта: {startDate}");
-        Console.WriteLine($"Дата завершения: {r.CompletedAt:dd.MM.yyyy}");
-        Console.WriteLine($"Выполнена ли в срок дедлайна: {FormatDeadlineCompliance(task, r.CompletedAt)}");
+        Console.WriteLine($"Дата завершения: {result.CompletedAt:dd.MM.yyyy}");
+        Console.WriteLine($"Выполнена ли в срок дедлайна: {FormatDeadlineCompliance(relatedTask, result.CompletedAt)}");
     }
 
     /// <summary>Сравнивает дату завершения с дедлайном по календарным дням.</summary>
     private static string FormatDeadlineCompliance(TaskItem? task, DateTime completedAt)
     {
-        if (task is null)
+        if (task == null)
+        {
             return "не удалось определить (задача не найдена)";
+        }
 
         if (!task.Deadline.HasValue)
+        {
             return "не был установлен дедлайн";
+        }
 
-        var completedDay = DateOnly.FromDateTime(completedAt);
-        return completedDay <= task.Deadline.Value ? "да" : "нет";
+        DateOnly completionDay = DateOnly.FromDateTime(completedAt);
+        if (completionDay <= task.Deadline.Value)
+        {
+            return "да";
+        }
+        return "нет";
     }
 
     // ---- CHAT ----
@@ -470,59 +717,72 @@ internal static class Program
             return;
         }
 
-        var history = app.GetDialogsForTaskTitle(task.Title);
-        if (history.Count > 0)
+        List<DialogItem> dialogHistory = app.GetDialogsForTaskTitle(task.Title);
+        if (dialogHistory.Count > 0)
         {
             Console.WriteLine("История:\n");
-            foreach (var h in history)
+            foreach (DialogItem dialogMessage in dialogHistory)
             {
-                var who = h.Role.Trim().ToLowerInvariant() switch
+                string roleLower = dialogMessage.Role.Trim().ToLower();
+                string speakerName;
+                if (roleLower == "user")
                 {
-                    "user" => "Вы",
-                    "assistant" => "ИИ",
-                    _ => h.Role
-                };
+                    speakerName = "Вы";
+                }
+                else if (roleLower == "assistant")
+                {
+                    speakerName = "ИИ";
+                }
+                else
+                {
+                    speakerName = dialogMessage.Role;
+                }
 
-                Console.WriteLine($"{who}:\n{h.Message}\n");
+                Console.WriteLine($"{speakerName}:\n{dialogMessage.Message}\n");
             }
         }
         Console.WriteLine("|----------------------------------------------------------------------------------|");
         while (true)
         {
             Console.Write("\nВы: ");
-            var (text, cancelled) = ReadLineOrEsc();
+            (string inputText, bool cancelled) = ReadLineOrEsc();
             if (cancelled)
+            {
                 return;
-            if (string.IsNullOrWhiteSpace(text))
+            }
+            if (string.IsNullOrWhiteSpace(inputText))
+            {
                 continue;
+            }
 
-            var userText = text.Trim();
-            app.AddDialogMessage(task.Title, "user", userText, DateOnly.FromDateTime(DateTime.Now));
+            string userMessage = inputText.Trim();
+            app.AddDialogMessage(task.Title, "user", userMessage, DateOnly.FromDateTime(DateTime.Now));
 
-            history = app.GetDialogsForTaskTitle(task.Title);
+            dialogHistory = app.GetDialogsForTaskTitle(task.Title);
             try
             {
-                var answer = await ai.SendAsync(task.Title, history, userText, CancellationToken.None);
+                string assistantAnswer = await ai.SendAsync(
+                    task.Title, dialogHistory, userMessage, CancellationToken.None);
                 Console.ForegroundColor = ConsoleColor.Green;
-                Console.WriteLine($"ИИ:\n{answer}\n");
+                Console.WriteLine($"ИИ:\n{assistantAnswer}\n");
                 Console.ForegroundColor = ConsoleColor.White;
-                app.AddDialogMessage(task.Title, "assistant", answer, DateOnly.FromDateTime(DateTime.Now));
+                app.AddDialogMessage(task.Title, "assistant", assistantAnswer, DateOnly.FromDateTime(DateTime.Now));
             }
-            catch (Exception ex)
+            catch (Exception exception)
             {
-                WriteError(ex.Message);
+                WriteError(exception.Message);
             }
         }
     }
 
     private static (string text, bool cancelled) ReadLineOrEsc()
     {
-        var sb = new System.Text.StringBuilder();
+        var inputBuilder = new System.Text.StringBuilder();
 
         while (true)
         {
-            var key = Console.ReadKey(intercept: true);
-            switch (key.Key)
+            ConsoleKeyInfo keyInfo = Console.ReadKey(intercept: true);
+            switch (keyInfo.Key)
             {
                 case ConsoleKey.Escape:
                     Console.WriteLine();
@@ -530,12 +790,12 @@ internal static class Program
 
                 case ConsoleKey.Enter:
                     Console.WriteLine();
-                    return (sb.ToString(), false);
+                    return (inputBuilder.ToString(), false);
 
                 case ConsoleKey.Backspace:
-                    if (sb.Length > 0)
+                    if (inputBuilder.Length > 0)
                     {
-                        sb.Length--;
+                        inputBuilder.Length--;
                         if (Console.CursorLeft > 0)
                         {
                             Console.CursorLeft--;
@@ -546,95 +806,103 @@ internal static class Program
                     break;
 
                 default:
-                    if (key.KeyChar != '\0')
+                    if (keyInfo.KeyChar != '\0')
                     {
-                        sb.Append(key.KeyChar);
-                        Console.Write(key.KeyChar);
+                        inputBuilder.Append(keyInfo.KeyChar);
+                        Console.Write(keyInfo.KeyChar);
                     }
                     break;
             }
         }
     }
 
-    private static string ReadRequired(string prompt)
+    private static string ReadRequired()
     {
         while (true)
         {
-            Console.Write(prompt);
-            var s = Console.ReadLine();
-            if (!string.IsNullOrWhiteSpace(s))
-                return s.Trim();
+            string? inputLine = Console.ReadLine();
+            if (!string.IsNullOrWhiteSpace(inputLine))
+            {
+                return inputLine.Trim();
+            }
             WriteError("Пустой ввод");
         }
     }
 
-    private static string? ReadOptional(string prompt)
+    private static string? ReadOptional()
     {
-        Console.Write(prompt);
-        var s = Console.ReadLine();
-        if (s is null) return null;
-        s = s.Trim();
-        return s.Length == 0 ? null : s;
-    }
-
-    private static int ReadInt(string prompt)
-    {
-        while (true)
+        string? inputLine = Console.ReadLine();
+        if (inputLine == null)
         {
-            Console.Write(prompt);
-            var raw = Console.ReadLine();
-            if (int.TryParse(raw, out var v))
-                return v;
-            WriteError("Неверный формат числа");
+            return null;
         }
+        inputLine = inputLine.Trim();
+        if (inputLine.Length == 0)
+        {
+            return null;
+        }
+        return inputLine;
     }
 
     private static bool ReadYesNo()
     {
         while (true)
         {
-            var s = (Console.ReadLine() ?? "").Trim().ToLowerInvariant();
-            if (s is "y" or "yes" or "д" or "да") return true;
-            if (s is "n" or "no" or "н" or "нет") return false;
+            string? answerLine = Console.ReadLine();
+            string answer;
+            if (answerLine == null)
+            {
+                answer = "";
+            }
+            else
+            {
+                answer = answerLine.Trim().ToLower();
+            }
+
+            if (answer == "y" || answer == "yes" || answer == "д" || answer == "да")
+            {
+                return true;
+            }
+            if (answer == "n" || answer == "no" || answer == "н" || answer == "нет")
+            {
+                return false;
+            }
             WriteError("Введите y/n");
         }
     }
 
-    private static PriorityLevel ReadImportance() =>
-        ReadImportance("Важность (1-низк,2-средн,3-высок): ", allowEmpty: false)!.Value;
+    private static PriorityLevel ReadImportance()
+    {
+        PriorityLevel? importance = ReadImportance(allowEmpty: false);
+        return importance!.Value;
+    }
 
     private static PriorityLevel? ReadImportance(bool allowEmpty)
     {
         while (true)
         {
-            var raw = (Console.ReadLine() ?? "").Trim();
-            if (allowEmpty && raw.Length == 0) return null;
-
-            if (!int.TryParse(raw, out var v))
+            string? importanceLine = Console.ReadLine();
+            string inputLine;
+            if (importanceLine == null)
             {
-                WriteError("Неверный формат");
-                continue;
+                inputLine = "";
+            }
+            else
+            {
+                inputLine = importanceLine.Trim();
             }
 
-            return v switch
+            if (allowEmpty && inputLine.Length == 0)
             {
-                1 => PriorityLevel.Low,
-                2 => PriorityLevel.Medium,
-                3 => PriorityLevel.High,
-                _ => throw new ArgumentException("Введите 1-3")
-            };
-        }
-    }
+                return null;
+            }
 
-    private static DateOnly ReadDate(string prompt)
-    {
-        while (true)
-        {
-            Console.Write(prompt);
-            var raw = (Console.ReadLine() ?? "").Trim();
-            if (DateOnly.TryParseExact(raw, "dd.MM.yyyy", out var d))
-                return d;
-            WriteError("Неверный формат даты. Пример: 13.04.2026");
+            if (TryParseImportanceByRegex(inputLine, out PriorityLevel importance))
+            {
+                return importance;
+            }
+
+            WriteError("Неверный формат важности. Введите 1, 2 или 3");
         }
     }
 
@@ -643,25 +911,79 @@ internal static class Program
         ReadLastInputWasDash = false;
         while (true)
         {
-            var raw = (Console.ReadLine() ?? "").Trim();
-            if (raw.Length == 0) return null;
-            if (raw == "-")
+            string? dateLine = Console.ReadLine();
+            string inputLine;
+            if (dateLine == null)
+            {
+                inputLine = "";
+            }
+            else
+            {
+                inputLine = dateLine.Trim();
+            }
+
+            if (inputLine.Length == 0)
+            {
+                return null;
+            }
+            if (inputLine == "-")
             {
                 ReadLastInputWasDash = true;
                 return null;
             }
-            if (DateOnly.TryParseExact(raw, "dd.MM.yyyy", out var d))
-                return d;
+            if (TryParseDateByRegex(inputLine, out DateOnly date))
+            {
+                return date;
+            }
             WriteError("Неверный формат даты. Пример: 13.04.2026");
         }
     }
 
-    private static string ToImportanceLabel(PriorityLevel lvl) => lvl switch
+    private static bool TryParseDateByRegex(string inputLine, out DateOnly date)
     {
-        PriorityLevel.High => "высокая",
-        PriorityLevel.Medium => "средняя",
-        _ => "низкая"
-    };
+        date = default;
+
+        // dd.MM.yyyy (день 01–31, месяц 01–12, год 1900–2099)
+        string datePattern = @"^(0[1-9]|[12][0-9]|3[01])\.(0[1-9]|1[0-2])\.(19|20)\d{2}$";
+        if (!Regex.IsMatch(inputLine, datePattern))
+        {
+            return false;
+        }
+
+        return DateOnly.TryParseExact(inputLine, "dd.MM.yyyy", out date);
+    }
+
+    private static bool TryParseImportanceByRegex(string inputLine, out PriorityLevel importance)
+    {
+        switch (inputLine)
+        {
+            case "1":
+                importance = PriorityLevel.Low;
+                return true;
+            case "2":
+                importance = PriorityLevel.Medium;
+                return true;
+            case "3":
+                importance = PriorityLevel.High;
+                return true;
+            default:
+                importance = PriorityLevel.Medium;
+                return false;
+        }
+    }
+
+    private static string ToImportanceLabel(PriorityLevel importanceLevel)
+    {
+        if (importanceLevel == PriorityLevel.High)
+        {
+            return "высокая";
+        }
+        if (importanceLevel == PriorityLevel.Medium)
+        {
+            return "средняя";
+        }
+        return "низкая";
+    }
 
     private static void WriteError(string message)
     {

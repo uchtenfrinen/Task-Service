@@ -22,14 +22,13 @@ public sealed class AiChatClient
 
     public bool IsConfigured => !string.IsNullOrWhiteSpace(_apiKey);
 
-    public async Task<string> SendAsync(
-        string taskTitle,
-        List<DialogItem> history,
-        string userMessage,
-        CancellationToken ct)
+    public async Task<string> SendAsync(string taskTitle, List<DialogItem> history, string userMessage, CancellationToken ct)
     {
         if (!IsConfigured)
+        {
             throw new InvalidOperationException("Не найден GROQ_API_KEY. Задайте переменную окружения и повторите.");
+        }
+
 
         var messages = new List<Dictionary<string, string>>
         {
@@ -62,7 +61,9 @@ public sealed class AiChatClient
         using var resp = await _http.SendAsync(req, ct);
         var json = await resp.Content.ReadAsStringAsync(ct);
         if (!resp.IsSuccessStatusCode)
+        {
             throw new InvalidOperationException($"Ошибка ИИ: {(int)resp.StatusCode} {resp.ReasonPhrase}\n{json}");
+        }
 
         using var doc = JsonDocument.Parse(json);
         var content = doc.RootElement

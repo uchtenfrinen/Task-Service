@@ -1,41 +1,13 @@
 [
   {
-    "Id": 1,
-    "TaskId": 0,
-    "TaskTitle": "фы",
-    "Description": "о да",
-    "CompletedAt": "2026-05-10T23:36:44.5930537+03:00"
-  },
-  {
-    "Id": 2,
-    "TaskId": 3,
-    "TaskTitle": "авадафык",
-    "Description": "да",
-    "CompletedAt": "2026-05-11T00:00:00+03:00"
-  },
-  {
-    "Id": 3,
+    "Id": 0,
     "TaskId": 1,
     "TaskTitle": "Изучить основы ООП",
     "Description": "Изучил основы ООП досконально",
     "CompletedAt": "2026-05-28T00:00:00"
   },
   {
-    "Id": 4,
-    "TaskId": 1,
-    "TaskTitle": "Изучить основы ООП",
-    "Description": "ы",
-    "CompletedAt": "2026-05-21T00:00:00+03:00"
-  },
-  {
-    "Id": 5,
-    "TaskId": 5,
-    "TaskTitle": "Изучить основы ООП",
-    "Description": "Изучил основы ООП досконально",
-    "CompletedAt": "2026-05-21T00:00:00+03:00"
-  },
-  {
-    "Id": 6,
+    "Id": 1,
     "TaskId": 7,
     "TaskTitle": "Прочитать книгу",
     "Description": "Прочитал",
